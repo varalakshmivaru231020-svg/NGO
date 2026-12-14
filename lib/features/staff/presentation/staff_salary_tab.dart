@@ -113,12 +113,25 @@ class _StaffSalaryTabState extends State<StaffSalaryTab> {
     }
   }
 
+  // Records the remaining balance as a payroll payment, so the Monthly
+  // Payroll dashboard and this profile stay in step. Falls back to the old
+  // status flag only for a member without payroll access and nothing paid yet.
   Future<void> _markPaid(StaffSalary s) async {
     try {
-      final res = await apiClient.put('/staff/salaries/${s.id}', {
-        'status': 'PAID',
-        'paidOn': staffIsoDate(DateTime.now()),
-      });
+      Map<String, dynamic> res;
+      try {
+        res = await apiClient.post('/payroll/payments', {
+          'staffId': _staff.id, 'month': s.month, 'amount': s.balance,
+          'paidOn': staffIsoDate(DateTime.now()),
+          'paymentMode': s.paymentMode.isEmpty ? 'BANK_TRANSFER' : s.paymentMode,
+        });
+      } catch (e) {
+        if (s.paid > 0 || !ApiClient.errorMessage(e).toLowerCase().contains('access')) rethrow;
+        res = await apiClient.put('/staff/salaries/${s.id}', {
+          'status': 'PAID',
+          'paidOn': staffIsoDate(DateTime.now()),
+        });
+      }
       if (!mounted) return;
       if ((res['meta'] as Map?)?['pendingApproval'] == true) {
         AppToast.warning(context, 'Submitted for Super Admin approval');
@@ -161,9 +174,9 @@ class _StaffSalaryTabState extends State<StaffSalaryTab> {
 
     final year = DateTime.now().year;
     final yearRows = _rows.where((r) => r.year == year).toList();
-    final paid = yearRows.where((r) => r.isPaid).fold<int>(0, (a, r) => a + r.net);
-    final pending = _rows.where((r) => !r.isPaid).fold<int>(0, (a, r) => a + r.net);
-    final allTime = _rows.where((r) => r.isPaid).fold<int>(0, (a, r) => a + r.net);
+    final paid = yearRows.fold<int>(0, (a, r) => a + r.paid);
+    final pending = _rows.fold<int>(0, (a, r) => a + r.balance);
+    final allTime = _rows.fold<int>(0, (a, r) => a + r.paid);
     final months = _months;
     final multiYear = months.map((m) => m.year).toSet().length > 1;
 
@@ -279,7 +292,7 @@ class _MonthRow extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(color: (s.isPaid ? _green : _amber).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
-                child: Text(s.isPaid ? 'Paid' : 'Pending',
+                child: Text(s.statusLabel,
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: s.isPaid ? _green : _amber)),
               ),
             ],

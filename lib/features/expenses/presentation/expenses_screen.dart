@@ -9,6 +9,7 @@ import '../../../core/utils/native_file_saver.dart';
 import 'expense_report_generator.dart';
 import 'expense_voucher_generator.dart';
 import 'package:saksham_app/core/ui/ui.dart';
+import '../../finance/fund_transfers_screen.dart' show showReclassifyExpense;
 
 const _orange   = Color(0xFFF97316);
 const _orange700 = Color(0xFFC2410C);
@@ -52,7 +53,7 @@ class _Expense {
   _Expense({required this.id, required this.paidTo, required this.purpose, required this.amount,
     required this.category, required this.method, required this.voucherNo, required this.date,
     required this.status, this.preparedBy = '', this.approvedBy = '', this.receivedBy = '', this.reference = '', this.notes = '',
-    this.when, this.entryDate = ''});
+    this.when, this.entryDate = '', this.bank = '', this.transferNo = ''});
   final String id, paidTo, purpose, category, method, voucherNo, date, status;
   final int amount;
   final String preparedBy, approvedBy, receivedBy, reference, notes;
@@ -62,6 +63,8 @@ class _Expense {
   // When the voucher was ENTERED (createdAt) — shown on the list card; `date`
   // stays the actual expense date and prints on the voucher/report.
   final String entryDate;
+  // Paying bank account and linked internal fund transfer (if any).
+  final String bank, transferNo;
 
   factory _Expense.fromApi(Map<String, dynamic> j) {
     final category = j['category'] as Map<String, dynamic>?;
@@ -90,7 +93,7 @@ class _Expense {
       method:   _modeLabels[rawMode] ?? rawMode,
       voucherNo: j['voucherNo'] as String? ?? '',
       date:     formattedDate,
-      status:   rawStatus == 'COMPLETED' ? 'Paid' : rawStatus,
+      status:   switch (rawStatus) { 'COMPLETED' => 'Paid', 'RECLASSIFIED' => 'Reclassified', 'CANCELLED' => 'Cancelled', _ => rawStatus },
       preparedBy: j['preparedBy'] as String? ?? '',
       approvedBy: j['approvedBy'] as String? ?? '',
       receivedBy: j['receivedBy'] as String? ?? '',
@@ -98,6 +101,8 @@ class _Expense {
       notes:      j['notes'] as String? ?? '',
       when:       when,
       entryDate:  formattedEntry,
+      bank:       (j['bankAccount'] as Map?)?['name'] as String? ?? '',
+      transferNo: (j['fundTransfer'] as Map?)?['transferNo'] as String? ?? '',
     );
   }
 }
@@ -260,7 +265,10 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
 
   // Real (recorded) expenses only — pending-approval submissions are shown in
   // the list but excluded from the paid-out totals.
-  List<_Expense> get _real => _expenses.where((e) => e.status != 'Pending Approval').toList();
+  // Cancelled vouchers and ones reclassified as internal bank transfers are
+  // listed for history but never counted — each rupee is spent only once.
+  static bool _counts(_Expense e) => !const {'Pending Approval', 'Cancelled', 'Reclassified'}.contains(e.status);
+  List<_Expense> get _real => _expenses.where(_counts).toList();
 
   // Recorded expenses in the selected month/year — drives the summary card.
   List<_Expense> get _periodReal => _real.where(_inPeriod).toList();
@@ -466,7 +474,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       } catch (_) {}
 
       final source = all
-          .where((e) => e.status != 'Pending Approval' && inPeriod(e.when))
+          .where((e) => _counts(e) && inPeriod(e.when))
           .where((e) => _filter == 'All' || e.category == _filter)
           .toList();
       final rows = source.map((e) => ExpenseReportRow(
@@ -648,6 +656,9 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                 e: e,
                 onEdit: editable ? () => _edit(e) : null,
                 onDelete: editable ? () => _delete(e) : null,
+                onReclassify: editable && canAccess('fund_transfers') ? () async {
+                  if (await showReclassifyExpense(context, expenseId: e.id, voucherNo: e.voucherNo, amount: e.amount)) _load();
+                } : null,
               );
             },
           );
@@ -694,9 +705,9 @@ class _PeriodDropdown<T> extends StatelessWidget {
 }
 
 class _ExpenseCard extends StatelessWidget {
-  const _ExpenseCard({required this.e, this.onEdit, this.onDelete});
+  const _ExpenseCard({required this.e, this.onEdit, this.onDelete, this.onReclassify});
   final _Expense e;
-  final VoidCallback? onEdit, onDelete;
+  final VoidCallback? onEdit, onDelete, onReclassify;
 
   @override
   Widget build(BuildContext context) {
@@ -720,7 +731,7 @@ class _ExpenseCard extends StatelessWidget {
                 decoration: BoxDecoration(color: catColor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
                 child: Text(e.category, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: catColor), overflow: TextOverflow.ellipsis))),
               const SizedBox(width: 6),
-              Flexible(child: Text(e.method, style: TextStyle(fontSize: 11.5, color: context.textHint, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis)),
+              Flexible(child: Text([e.method, if (e.bank.isNotEmpty) e.bank, if (e.transferNo.isNotEmpty) 'via ${e.transferNo}'].join(' · '), style: TextStyle(fontSize: 11.5, color: context.textHint, fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis)),
             ]),
           ])),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -731,7 +742,7 @@ class _ExpenseCard extends StatelessWidget {
             Text(e.date.isNotEmpty ? e.date : e.entryDate,
                 style: TextStyle(fontSize: 11.5, color: context.textHint, fontWeight: FontWeight.w500)),
           ]),
-          if (onEdit != null || onDelete != null) _CardMenu(onEdit: onEdit, onDelete: onDelete),
+          if (onEdit != null || onDelete != null) _CardMenu(onEdit: onEdit, onDelete: onDelete, onReclassify: onReclassify),
         ])),
         Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 10), child: Column(children: [
           _DashedDivider(borderColor: context.border),
@@ -813,15 +824,17 @@ class _DashPainter extends CustomPainter {
 
 // Edit / Delete overflow menu on a list card.
 class _CardMenu extends StatelessWidget {
-  const _CardMenu({this.onEdit, this.onDelete});
-  final VoidCallback? onEdit, onDelete;
+  const _CardMenu({this.onEdit, this.onDelete, this.onReclassify});
+  final VoidCallback? onEdit, onDelete, onReclassify;
   @override
   Widget build(BuildContext context) => PopupMenuButton<String>(
     tooltip: 'More actions',
     icon: Icon(Icons.more_vert_rounded, size: 20, color: context.textHint),
     padding: EdgeInsets.zero,
-    onSelected: (v) => v == 'edit' ? onEdit?.call() : onDelete?.call(),
+    onSelected: (v) => v == 'edit' ? onEdit?.call() : v == 'reclassify' ? onReclassify?.call() : onDelete?.call(),
     itemBuilder: (_) => [
+      if (onReclassify != null) const PopupMenuItem(value: 'reclassify', child: Row(children: [
+        Icon(Icons.swap_horiz_rounded, size: 18), SizedBox(width: 10), Text('Reclassify as internal transfer')])),
       if (onEdit != null) const PopupMenuItem(value: 'edit', child: Row(children: [
         Icon(Icons.edit_outlined, size: 18), SizedBox(width: 10), Text('Edit')])),
       if (onDelete != null) const PopupMenuItem(value: 'delete', child: Row(children: [

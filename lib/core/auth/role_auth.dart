@@ -56,7 +56,7 @@ final _defaultRoles = <AppRole>[];
 
 // Seeded team accounts — always available in every browser (including incognito),
 // regardless of what's in local storage. Add built-in logins here.
-const _allModules = {'donors', 'donations', 'expenses', 'students', 'offices', 'reports', 'reminders', 'tracker', 'payments', 'achievements', 'staff'};
+const _allModules = {'donors', 'donations', 'expenses', 'students', 'offices', 'reports', 'reminders', 'tracker', 'payments', 'achievements', 'staff', 'payroll', 'fund_transfers'};
 // The super admin logs in via the backend (and the offline fallback in the
 // login screen), so it isn't listed here as a team member.
 final _seededRoles = <AppRole>[];
@@ -142,6 +142,8 @@ const _templateKeyToModule = <String, String>{
   'paymentLinks':    'payments',
   'achievements':    'achievements',
   'staff':           'staff',
+  'payroll':         'payroll',
+  'fundTransfers':   'fund_transfers',
 };
 
 // No default roles — the Super Admin creates every role in Manage Roles.
@@ -233,6 +235,8 @@ const moduleToRoute = <String, String>{
   'payments':     '/payment-links',
   'achievements': '/achievements',
   'staff':        '/staff',
+  'payroll':      '/payroll',
+  'fund_transfers': '/fund-transfers',
 };
 
 bool get isAdmin => currentLoggedInRole == null;

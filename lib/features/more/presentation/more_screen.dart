@@ -155,12 +155,18 @@ class _MoreScreenState extends State<MoreScreen> {
           // ── Management (role-filtered like the sidebar) ────────────
           // Expenses & Approvals lived only in the desktop sidebar — on
           // phones (the APK) this menu is the ONLY way to reach them.
-          if ([canAccess('offices'), canAccess('payments'), canAccess('reminders'), canAccess('expenses'), canAccess('approvals'), canAccess('staff')].any((v) => v))
+          if ([canAccess('offices'), canAccess('payments'), canAccess('reminders'), canAccess('expenses'), canAccess('approvals'), canAccess('staff'), canAccess('payroll'), canAccess('fund_transfers')].any((v) => v))
             _GroupSection(title: 'Management', items: [
               if (canAccess('staff'))
                 _MenuItem(icon: Icons.badge_outlined,         iconBg: const Color(0xFFDCEFFB), iconFg: _sky500,    label: 'Staff',             sub: 'Employees & salary details', route: '/staff'),
+              if (canAccess('payroll'))
+                _MenuItem(icon: Icons.account_balance_wallet_outlined, iconBg: const Color(0xFFDCEFFB), iconFg: _sky500, label: 'Monthly Payroll', sub: 'Paid, partial & pending salaries', route: '/payroll'),
               if (canAccess('expenses'))
                 _MenuItem(icon: Icons.payments_outlined,      iconBg: const Color(0xFFFFE3DF), iconFg: _coral500, label: 'Expenses',          sub: 'Vouchers & spending',    route: '/expenses'),
+              if (canAccess('fund_transfers'))
+                _MenuItem(icon: Icons.swap_horiz_rounded,     iconBg: const Color(0xFFFFE3DF), iconFg: _coral500, label: 'Bank Fund Transfer', sub: 'Current ↔ Savings contra entries', route: '/fund-transfers'),
+              if (canAccess('fund_transfers'))
+                _MenuItem(icon: Icons.donut_large_outlined,   iconBg: _amber100,  iconFg: _amber600,  label: 'Fund Utilization',  sub: 'How transferred money was used', route: '/fund-utilization'),
               if (canAccess('approvals'))
                 _MenuItem(icon: Icons.fact_check_outlined,    iconBg: _amber100,  iconFg: _amber600,  label: 'Approvals',         sub: 'Review pending requests', route: '/approvals'),
               if (canAccess('offices'))

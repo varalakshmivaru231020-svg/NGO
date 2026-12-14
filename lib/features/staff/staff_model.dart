@@ -230,7 +230,8 @@ class StaffSalary {
     this.leaveDeduction = 0, this.pf = 0, this.advance = 0, this.otherDeduction = 0,
     this.workingDays, this.leaveDays = 0, this.workedOnHolidays = false,
     this.status = 'PENDING', this.paidOn, this.paymentMode = '', this.notes = '',
-  });
+    int? paid, int? balance,
+  }) : _paid = paid, _balance = balance;
 
   factory StaffSalary.fromJson(Map<String, dynamic> j) => StaffSalary(
     id: _str(j['id']), month: _str(j['month']),
@@ -244,6 +245,8 @@ class StaffSalary {
     status: _str(j['status']).isEmpty ? 'PENDING' : _str(j['status']),
     paidOn: staffParseDate(_str(j['paidOn'])),
     paymentMode: _str(j['paymentMode']), notes: _str(j['notes']),
+    paid: j['paid'] is num ? (j['paid'] as num).toInt() : null,
+    balance: j['balance'] is num ? (j['balance'] as num).toInt() : null,
   );
 
   static StaffSalary? tryParse(Object? raw) {
@@ -267,7 +270,14 @@ class StaffSalary {
   int get gross => basic + hra + allowances + overtime + bonus;
   int get deductions => leaveDeduction + pf + advance + otherDeduction;
   int get net => gross - deductions;
-  bool get isPaid => status == 'PAID';
+  // From payroll payments (GET /staff/:id/salaries sends paid / balance);
+  // older servers without them fall back to all-or-nothing on status.
+  final int? _paid, _balance;
+  int get paid => _paid ?? (status == 'PAID' ? net : 0);
+  int get balance => _balance ?? (net - paid).clamp(0, net < 0 ? 0 : net);
+  bool get isPaid => balance <= 0 && (status == 'PAID' || paid > 0 || net == 0);
+  bool get isPartial => !isPaid && paid > 0;
+  String get statusLabel => isPaid ? 'Paid' : isPartial ? 'Partial' : 'Pending';
   int get year => salaryMonthDate(month)?.year ?? 0;
 
   // 1.0 → "1", 1.5 → "1.5"

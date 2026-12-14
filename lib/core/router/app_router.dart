@@ -31,6 +31,9 @@ import '../../features/settings/presentation/settings_sub_screens.dart';
 import '../../features/settings/presentation/student_masters_screen.dart';
 import '../../features/roles/presentation/roles_screen.dart';
 import '../../features/approvals/presentation/approvals_screen.dart';
+import '../../features/finance/payroll_screen.dart';
+import '../../features/finance/fund_transfers_screen.dart';
+import '../../features/finance/fund_utilization_screen.dart';
 import '../auth/session.dart';
 import '../shell/main_shell.dart';
 
@@ -77,6 +80,9 @@ final routerProvider = Provider<GoRouter>((ref) {
             id: state.pathParameters['id']!,
             initialTab: state.uri.queryParameters['tab'] == 'salary' ? 1 : 0,
           )),
+          GoRoute(path: '/payroll',         builder: (ctx, state) => const PayrollScreen()),
+          GoRoute(path: '/fund-transfers',  builder: (ctx, state) => const FundTransfersScreen()),
+          GoRoute(path: '/fund-utilization',builder: (ctx, state) => const FundUtilizationScreen()),
           GoRoute(path: '/more',            builder: (ctx, state) => const MoreScreen()),
           GoRoute(path: '/offices',         builder: (ctx, state) => const OfficesScreen()),
           GoRoute(path: '/payment-links',   builder: (ctx, state) => const PaymentLinksScreen()),

@@ -2955,6 +2955,7 @@ class _ManageRolesState extends State<ManageRolesScreen> {
       'donors': 'Donors', 'donations': 'Donations', 'expenses': 'Expenses', 'students': 'Students',
       'offices': 'Offices', 'reminders': 'Reminders',
       'donationTracker': 'Tracker', 'paymentLinks': 'Pay Links', 'achievements': 'Achievements', 'staff': 'Staff',
+      'payroll': 'Payroll', 'fundTransfers': 'Fund Transfers',
     }.entries) {
       final lv = _level(entry.key);
       if (lv.isNotEmpty) parts.add('${entry.value} ($lv)');
@@ -2989,6 +2990,8 @@ class _ManageRolesState extends State<ManageRolesScreen> {
       'paymentLinks':    initPerm('paymentLinks',    ['view', 'add', 'edit', 'delete']),
       'achievements':    initPerm('achievements',    ['view', 'add', 'edit', 'delete']),
       'staff':           initPerm('staff',           ['view', 'add', 'edit', 'delete']),
+      'payroll':         initPerm('payroll',         ['view', 'add', 'edit', 'delete']),
+      'fundTransfers':   initPerm('fundTransfers',   ['view', 'add', 'edit', 'delete']),
       'settings':        initPerm('settings',        ['access']),
     };
 
@@ -3185,6 +3188,30 @@ class _ManageRolesState extends State<ManageRolesScreen> {
                     if (v && k != 'view') perms['staff']!['view'] = true;
                     if (v && k == 'delete') perms['staff']!['edit'] = true;
                     if (!v && k == 'view') { perms['staff']!['add'] = false; perms['staff']!['edit'] = false; perms['staff']!['delete'] = false; }
+                  }),
+                ),
+                const SizedBox(height: 10),
+                _PermModule(
+                  icon: Icons.account_balance_wallet_outlined, color: _sky500, title: 'Monthly Payroll (management & accounts)',
+                  perms: perms['payroll']!,
+                  labels: const {'view': 'View', 'add': 'Add', 'edit': 'Edit', 'delete': 'Delete'},
+                  onToggle: (k, v) => setSt(() {
+                    perms['payroll']![k] = v;
+                    if (v && k != 'view') perms['payroll']!['view'] = true;
+                    if (v && k == 'delete') perms['payroll']!['edit'] = true;
+                    if (!v && k == 'view') { perms['payroll']!['add'] = false; perms['payroll']!['edit'] = false; perms['payroll']!['delete'] = false; }
+                  }),
+                ),
+                const SizedBox(height: 10),
+                _PermModule(
+                  icon: Icons.swap_horiz_rounded, color: _coral500, title: 'Bank Fund Transfers',
+                  perms: perms['fundTransfers']!,
+                  labels: const {'view': 'View', 'add': 'Add', 'edit': 'Edit', 'delete': 'Delete'},
+                  onToggle: (k, v) => setSt(() {
+                    perms['fundTransfers']![k] = v;
+                    if (v && k != 'view') perms['fundTransfers']!['view'] = true;
+                    if (v && k == 'delete') perms['fundTransfers']!['edit'] = true;
+                    if (!v && k == 'view') { perms['fundTransfers']!['add'] = false; perms['fundTransfers']!['edit'] = false; perms['fundTransfers']!['delete'] = false; }
                   }),
                 ),
                 const SizedBox(height: 10),

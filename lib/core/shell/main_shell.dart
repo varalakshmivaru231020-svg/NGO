@@ -29,6 +29,7 @@ const _main = [
   _N(Icons.receipt_long_outlined,      Icons.receipt_long,        'Donations',       '/donations',        module: 'donations'),
   _N(Icons.school_outlined,            Icons.school,              'Students',        '/students',         module: 'students'),
   _N(Icons.badge_outlined,             Icons.badge,               'Staff',           '/staff',            module: 'staff'),
+  _N(Icons.account_balance_wallet_outlined, Icons.account_balance_wallet, 'Payroll',    '/payroll',          module: 'payroll'),
 ];
 
 const _mgmt = [
@@ -43,6 +44,8 @@ const _mgmt = [
 const _acct = [
   _N(Icons.notifications_outlined,     Icons.notifications,       'Notifications',   '/notifications'),
   _N(Icons.payments_outlined,          Icons.payments,            'Expenses',        '/expenses',         module: 'expenses'),
+  _N(Icons.swap_horiz_rounded,         Icons.swap_horiz_rounded,  'Bank Fund Transfer','/fund-transfers',  module: 'fund_transfers'),
+  _N(Icons.donut_large_outlined,       Icons.donut_large,         'Fund Utilization', '/fund-utilization', module: 'fund_transfers'),
   // Approvals is Super-Admin only ('approvals' is granted to no role → admins only).
   _N(Icons.fact_check_outlined,        Icons.fact_check,          'Approvals',       '/approvals', module: 'approvals'),
   _N(Icons.location_city_outlined,     Icons.location_city,       'Centre',          '/centres',   module: 'settings'),

@@ -247,7 +247,7 @@ Future<Uint8List> buildStaffSalaryStatementPdf({
   final title = salaryPeriodTitle(from, to);
   int sum(int Function(StaffSalary) f) => rows.fold(0, (a, s) => a + f(s));
   final gross = sum((s) => s.gross), ded = sum((s) => s.deductions), net = sum((s) => s.net);
-  final paid = rows.where((s) => s.isPaid).fold<int>(0, (a, s) => a + s.net);
+  final paid = rows.fold<int>(0, (a, s) => a + s.paid);
   final leave = rows.fold<double>(0, (a, s) => a + s.leaveDays);
 
   final head = ['Month', 'Basic', 'HRA + Allow.', 'OT + Bonus', 'Gross', 'Deduct.', 'Net Pay', 'Status', 'Paid On'];
@@ -313,7 +313,7 @@ Future<Uint8List> buildStaffSalaryStatementPdf({
                   td(_num(s.gross), right: true),
                   td(_num(s.deductions), right: true),
                   td(_num(s.net), right: true, bold: true),
-                  td(s.isPaid ? 'Paid' : 'Pending'),
+                  td(s.statusLabel),
                   td(_d(s.paidOn)),
                 ])
             else

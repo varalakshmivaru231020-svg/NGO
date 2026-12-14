@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import '../../finance/finance_common.dart' show BankAccount, fetchBankAccounts, fetchOpenTransfers, inr, asInt, asStr;
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/network/api_client.dart';
@@ -64,6 +65,32 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   List<({String id, String name, String role})> _approvers = [];
   final _approvedByCtrl = TextEditingController();
 
+  // Which bank account paid it, and (optionally) the internal fund transfer
+  // the money came from — see Bank Fund Transfer.
+  List<BankAccount> _accounts = [];
+  List<Map<String, dynamic>> _openTransfers = [];
+  String? _bankAccountId, _fundTransferId;
+  int _existingAmount = 0;
+
+  Future<void> _loadFinance() async {
+    try {
+      final r = await Future.wait([fetchBankAccounts(), fetchOpenTransfers()]);
+      if (!mounted) return;
+      setState(() {
+        _accounts = r[0] as List<BankAccount>;
+        final open = (r[1] as List<Map<String, dynamic>>);
+        // Keep the already-linked transfer selectable when editing even if
+        // this expense used up its last rupee.
+        _openTransfers = open;
+      });
+    } catch (_) {}
+  }
+
+  int? get _transferLeft {
+    final t = _openTransfers.where((t) => t['id'] == _fundTransferId).firstOrNull;
+    return t == null ? null : asInt(t['remaining']);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -74,6 +101,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
     _preparedByCtrl = TextEditingController(text: _currentUserName());
     _loadCategories();
     _loadApprovers();
+    _loadFinance();
     if (_isEdit) _loadExisting();
   }
 
@@ -97,6 +125,13 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         _notesCtrl.text = j['notes'] as String? ?? '';
         _method = _methodModes.entries.where((e) => e.value == mode).firstOrNull?.key ?? 'Cash';
         _categoryId = j['categoryId'] as String? ?? _categoryId;
+        _bankAccountId = j['bankAccountId'] as String?;
+        _fundTransferId = j['fundTransferId'] as String?;
+        _existingAmount = (j['amount'] as num?)?.toInt() ?? 0;
+        final ft = j['fundTransfer'];
+        if (ft is Map && !_openTransfers.any((t) => t['id'] == ft['id'])) {
+          _openTransfers = [..._openTransfers, {...ft.cast<String, dynamic>(), 'remaining': _existingAmount}];
+        }
         _selectedDate = dt;
         _date = '${dt.day.toString().padLeft(2,'0')} ${months[dt.month-1]} ${dt.year}';
         _loadingExisting = false;
@@ -221,6 +256,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         if (_approvedByCtrl.text.trim().isNotEmpty) 'approvedBy': _approvedByCtrl.text.trim(),
         if (_receivedByCtrl.text.trim().isNotEmpty) 'receivedBy': _receivedByCtrl.text.trim(),
         if (_notesCtrl.text.trim().isNotEmpty) 'notes': _notesCtrl.text.trim(),
+        if (_bankAccountId != null) 'bankAccountId': _bankAccountId,
+        if (_fundTransferId != null) 'fundTransferId': _fundTransferId,
       });
       // Non-Super-Admins: queued for approval — no voucher, nothing recorded yet.
       if ((resp['meta'] as Map?)?['pendingApproval'] == true) {
@@ -300,6 +337,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
         'approvedBy': _approvedByCtrl.text.trim(),
         'receivedBy': _receivedByCtrl.text.trim(),
         'notes': _notesCtrl.text.trim(),
+        'bankAccountId': _bankAccountId ?? '',
+        'fundTransferId': _fundTransferId ?? '',
       });
       if (!mounted) return;
       if ((resp['meta'] as Map?)?['pendingApproval'] == true) {
@@ -505,6 +544,46 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                     child: Text(m, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: active ? Colors.white : context.textSub))),
                 );
               }).toList()),
+            ])),
+
+            const SizedBox(height: 12),
+
+            _Card(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const _Label('Paid From Bank Account'),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String?>(
+                value: _accounts.any((a) => a.id == _bankAccountId) ? _bankAccountId : null,
+                isExpanded: true,
+                decoration: InputDecoration(isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+                items: [
+                  const DropdownMenuItem(value: null, child: Text('— Cash / not from a bank account —')),
+                  for (final a in _accounts) DropdownMenuItem(value: a.id, child: Text(a.name)),
+                ],
+                onChanged: (v) => setState(() => _bankAccountId = v),
+              ),
+              if (_openTransfers.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                const _Label('Spent From Fund Transfer (optional)'),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String?>(
+                  value: _openTransfers.any((t) => t['id'] == _fundTransferId) ? _fundTransferId : null,
+                  isExpanded: true,
+                  decoration: InputDecoration(isDense: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    helperText: _transferLeft == null ? 'Link it to see how a transferred amount was used'
+                        : '${inr(_transferLeft! + (_isEdit ? _existingAmount : 0))} available in this transfer'),
+                  items: [
+                    const DropdownMenuItem(value: null, child: Text('— Not linked —')),
+                    for (final t in _openTransfers) DropdownMenuItem(value: asStr(t['id']),
+                        child: Text('${t['transferNo']} · ${inr(asInt(t['remaining']))} left${asStr(t['purpose']).isEmpty ? '' : ' · ${t['purpose']}'}', overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setState(() {
+                    _fundTransferId = v;
+                    final t = _openTransfers.where((t) => t['id'] == v).firstOrNull;
+                    final acc = t?['toAccount'];
+                    if (acc is Map && _bankAccountId == null) _bankAccountId = acc['id'] as String?;
+                  }),
+                ),
+              ],
             ])),
 
             const SizedBox(height: 12),
