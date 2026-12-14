@@ -22,6 +22,8 @@ import { ApprovalsModule } from './approvals/approvals.module';
 import { SettingsModule } from './settings/settings.module';
 import { PublicDonationsModule } from './public-donations/public-donations.module';
 import { StaffModule } from './staff/staff.module';
+import { PayrollModule } from './payroll/payroll.module';
+import { FundTransfersModule } from './fund-transfers/fund-transfers.module';
 
 @Module({
   imports: [
@@ -64,6 +66,8 @@ import { StaffModule } from './staff/staff.module';
     SettingsModule,
     PublicDonationsModule,
     StaffModule,
+    PayrollModule,
+    FundTransfersModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

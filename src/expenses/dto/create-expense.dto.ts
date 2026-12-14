@@ -20,4 +20,10 @@ export class CreateExpenseDto {
   @ApiPropertyOptional() @IsOptional() @IsString() receivedBy?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() notes?: string;
   @ApiPropertyOptional() @IsOptional() @IsDateString() date?: string;
+  @ApiPropertyOptional({ description: 'Bank account the money left from (blank = cash / untracked)' })
+  @IsOptional() @IsString() bankAccountId?: string;
+  @ApiPropertyOptional({ description: 'Internal fund transfer this was spent from' })
+  @IsOptional() @IsString() fundTransferId?: string;
+  @ApiPropertyOptional({ enum: ['PENDING', 'COMPLETED', 'CANCELLED'] })
+  @IsOptional() @IsIn(['PENDING', 'COMPLETED', 'CANCELLED']) status?: string;
 }

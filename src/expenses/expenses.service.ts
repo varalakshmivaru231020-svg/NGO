@@ -6,12 +6,34 @@ import { ExpenseQueryDto } from './dto/expense-query.dto';
 import { CreateExpenseCategoryDto, UpdateExpenseCategoryDto } from './dto/create-expense-category.dto';
 import { paginate, paginatedResponse } from '../common/dto/pagination.dto';
 import type { SessionUser } from '../approvals/approvals.service';
+import { assertCanAllocate } from '../fund-transfers/utilization';
 
 @Injectable()
 export class ExpensesService {
   constructor(private prisma: PrismaService) {}
 
-  private include = { category: true };
+  private include = {
+    category: true,
+    bankAccount: { select: { id: true, name: true, type: true } },
+    fundTransfer: { select: { id: true, transferNo: true, amount: true } },
+  };
+
+  // Same voucher twice (double tap, or the same UPI ref entered again) is the
+  // classic double-count — refuse a reference already on a live expense.
+  private async assertLinks(dto: { reference?: string; bankAccountId?: string; fundTransferId?: string; amount?: number; status?: string }, exceptId?: string, curAmount?: number) {
+    const ref = dto.reference?.trim();
+    if (ref) {
+      const dup = await this.prisma.expense.findFirst({
+        where: { reference: ref, status: { in: ['COMPLETED', 'PENDING'] }, ...(exceptId ? { NOT: { id: exceptId } } : {}) },
+        select: { voucherNo: true },
+      });
+      if (dup) throw new ConflictException(`Reference "${ref}" is already used on expense ${dup.voucherNo}`);
+    }
+    if (dto.bankAccountId && !(await this.prisma.bankAccount.findUnique({ where: { id: dto.bankAccountId } })))
+      throw new NotFoundException('Bank account not found');
+    if (dto.fundTransferId && (dto.status ?? 'COMPLETED') !== 'CANCELLED')
+      await assertCanAllocate(this.prisma, dto.fundTransferId, dto.amount ?? curAmount ?? 0, exceptId);
+  }
 
   private async nextVoucherNo(): Promise<string> {
     const year = new Date().getFullYear();
@@ -27,10 +49,13 @@ export class ExpensesService {
   }
 
   async create(dto: CreateExpenseDto, user: SessionUser) {
+    await this.assertLinks(dto);
     const voucherNo = await this.nextVoucherNo();
     return this.prisma.expense.create({
       data: {
         ...dto,
+        bankAccountId: dto.bankAccountId || null,
+        fundTransferId: dto.fundTransferId || null,
         voucherNo,
         // Client-submitted (the admin's dropdown pick) takes precedence;
         // falls back to the recording user so older callers that don't send
@@ -43,7 +68,7 @@ export class ExpensesService {
   }
 
   async findAll(query: ExpenseQueryDto) {
-    const { page = 1, limit = 20, search, status, paymentMode, categoryId, from, to } = query;
+    const { page = 1, limit = 20, search, status, paymentMode, categoryId, from, to, bankAccountId, fundTransferId } = query;
     const where: any = {};
     if (search) {
       where.OR = [
@@ -54,6 +79,8 @@ export class ExpensesService {
     if (status) where.status = status;
     if (paymentMode) where.paymentMode = paymentMode;
     if (categoryId) where.categoryId = categoryId;
+    if (bankAccountId) where.bankAccountId = bankAccountId;
+    if (fundTransferId) where.fundTransferId = fundTransferId;
     if (from || to) {
       where.date = {};
       if (from) where.date.gte = new Date(from);
@@ -116,10 +143,17 @@ export class ExpensesService {
   }
 
   async update(id: string, dto: UpdateExpenseDto) {
-    await this.findOne(id);
+    const cur = await this.findOne(id);
+    if (cur.status === 'RECLASSIFIED') throw new BadRequestException(`${cur.voucherNo} was reclassified as an internal transfer and is read-only`);
+    const fundTransferId = dto.fundTransferId === undefined ? cur.fundTransferId : dto.fundTransferId;
+    await this.assertLinks({ ...dto, fundTransferId: fundTransferId ?? undefined, status: dto.status ?? cur.status }, id, cur.amount);
     return this.prisma.expense.update({
       where: { id },
-      data: { ...dto, date: dto.date ? new Date(dto.date) : undefined },
+      data: {
+        ...dto, date: dto.date ? new Date(dto.date) : undefined,
+        bankAccountId: dto.bankAccountId === undefined ? undefined : dto.bankAccountId || null,
+        fundTransferId: dto.fundTransferId === undefined ? undefined : dto.fundTransferId || null,
+      },
       include: this.include,
     });
   }

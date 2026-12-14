@@ -277,10 +277,23 @@ model Expense {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  category ExpenseCategory @relation(fields: [categoryId], references: [id])
+  // Which bank account paid it (null = cash / not tracked) and, optionally,
+  // the internal fund transfer whose money it was spent from.
+  bankAccountId   String?
+  fundTransferId  String?
+  // Set when the expense was posted from a payroll salary payment — unique,
+  // so one salary payment can never be counted as two expenses.
+  salaryPaymentId String? @unique
+
+  category      ExpenseCategory     @relation(fields: [categoryId], references: [id])
+  bankAccount   BankAccount?        @relation(fields: [bankAccountId], references: [id])
+  fundTransfer  FundTransfer?       @relation(fields: [fundTransferId], references: [id])
+  salaryPayment StaffSalaryPayment? @relation(fields: [salaryPaymentId], references: [id])
 
   @@index([categoryId])
   @@index([date])
+  @@index([bankAccountId])
+  @@index([fundTransferId])
   @@map("expenses")
 }
 
@@ -352,7 +365,7 @@ model StudentCategory {
 // store the stable `key`, so renaming a label never orphans existing rows.
 model StudentLookup {
   id          String   @id @default(cuid())
-  type        String   // STATUS | EDUCATION_LEVEL
+  type        String // STATUS | EDUCATION_LEVEL
   key         String
   label       String
   description String?  @db.Text
@@ -398,7 +411,7 @@ model Student {
   section          String?
   permanence       String?
   studentType      String?
-  educationLevel   String?   // StudentLookup key (type EDUCATION_LEVEL)
+  educationLevel   String? // StudentLookup key (type EDUCATION_LEVEL)
   educationRemarks String?   @db.Text
 
   // Identity / government IDs
@@ -573,8 +586,8 @@ model Staff {
   centerId       String?
   joiningDate    DateTime?
   employmentType String    @default("FULL_TIME") // FULL_TIME | PART_TIME | CONTRACT | VOLUNTEER
-  status         String    @default("ACTIVE")    // StaffLookup key of type STATUS
-  workTimings    String?   // e.g. "9:00 AM - 6:00 PM" — printed on payslips
+  status         String    @default("ACTIVE") // StaffLookup key of type STATUS
+  workTimings    String? // e.g. "9:00 AM - 6:00 PM" — printed on payslips
 
   // Salary structure
   basicSalary  Int     @default(0)
@@ -624,7 +637,7 @@ model StaffChild {
 // stores the label text, so the list only supplies choices.
 model StaffLookup {
   id        String   @id @default(cuid())
-  type      String   // DESIGNATION | STATUS
+  type      String // DESIGNATION | STATUS
   key       String
   label     String
   sortOrder Int      @default(0)
@@ -671,11 +684,98 @@ model StaffSalary {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
-  staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  staff    Staff                @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  payments StaffSalaryPayment[]
 
   @@unique([staffId, month])
   @@index([month])
   @@map("staff_salaries")
+}
+
+// One payment (full or part) against a salary month. Never hard-deleted: a
+// wrong entry is voided with a reason, so the payroll audit trail survives.
+// StaffSalary.status (PENDING | PARTIAL | PAID) is recomputed from these.
+model StaffSalaryPayment {
+  id            String    @id @default(cuid())
+  salaryId      String
+  amount        Int
+  paidOn        DateTime  @default(now())
+  paymentMode   String    @default("BANK_TRANSFER")
+  reference     String?
+  bankAccountId String?
+  notes         String?   @db.Text
+  enteredBy     String?
+  voidedAt      DateTime?
+  voidedBy      String?
+  voidReason    String?
+  createdAt     DateTime  @default(now())
+
+  salary  StaffSalary @relation(fields: [salaryId], references: [id], onDelete: Cascade)
+  expense Expense?
+
+  @@index([salaryId])
+  @@index([paidOn])
+  @@map("staff_salary_payments")
+}
+
+// ─────────────────────────────────────────
+// BANK ACCOUNTS & INTERNAL FUND TRANSFERS (contra entries)
+// ─────────────────────────────────────────
+
+model BankAccount {
+  id             String   @id @default(cuid())
+  name           String // "Current Account"
+  type           String   @default("CURRENT") // CURRENT | SAVINGS | OTHER
+  bankName       String?
+  accountNumber  String?
+  ifscCode       String?
+  openingBalance Int      @default(0)
+  // Manual corrections / deposits not otherwise recorded (e.g. donations
+  // banked), so the shown balance can be matched to the passbook.
+  adjustments    Int      @default(0)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  expenses     Expense[]
+  transfersOut FundTransfer[] @relation("TransferFrom")
+  transfersIn  FundTransfer[] @relation("TransferTo")
+
+  @@map("bank_accounts")
+}
+
+// Money moved between the trust's own accounts. NOT income and NOT expense —
+// it only shifts balance between accounts. Expenses can be linked to it to
+// show how the transferred money was used.
+model FundTransfer {
+  id                        String   @id @default(cuid())
+  transferNo                String   @unique // FT/2026/000001
+  date                      DateTime @default(now())
+  fromAccountId             String
+  toAccountId               String
+  amount                    Int
+  fundCategory              String? // expense category label the money is meant for
+  purpose                   String   @db.Text
+  paymentMode               String   @default("NEFT")
+  utr                       String?
+  remarks                   String?  @db.Text
+  document                  String?  @db.LongText
+  documentName              String?
+  enteredBy                 String?
+  status                    String   @default("COMPLETED") // PENDING | COMPLETED | FAILED | CANCELLED
+  // Set when this transfer was created by correcting an expense that had
+  // been wrongly recorded; that expense is kept with status RECLASSIFIED.
+  reclassifiedFromExpenseId String?  @unique
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  fromAccount BankAccount @relation("TransferFrom", fields: [fromAccountId], references: [id])
+  toAccount   BankAccount @relation("TransferTo", fields: [toAccountId], references: [id])
+  expenses    Expense[]
+
+  @@index([date])
+  @@index([utr])
+  @@map("fund_transfers")
 }
 
 // ─────────────────────────────────────────

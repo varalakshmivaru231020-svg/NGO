@@ -7,6 +7,7 @@ import { StaffQueryDto } from './dto/staff-query.dto';
 import { CreateStaffLookupDto, STAFF_LOOKUP_TYPES, StaffLookupType } from './dto/staff-lookup.dto';
 import { CreateStaffSalaryDto, UpdateStaffSalaryDto } from './dto/staff-salary.dto';
 import { paginate, paginatedResponse } from '../common/dto/pagination.dto';
+import { PayrollService } from '../payroll/payroll.service';
 
 // "Office Admin" -> "OFFICE_ADMIN": a stable key, so the same label typed
 // twice (any case/spacing) resolves to one entry.
@@ -242,10 +243,15 @@ export class StaffService implements OnModuleInit {
   }
 
   // ── Monthly salary records (payslips + monthly / yearly report) ───────
-  private withTotals(r: StaffSalary) {
+  // `paid` / `balance` / `payStatus` come from the payroll payments, so the
+  // profile and the Monthly Payroll dashboard always agree.
+  private withTotals(r: StaffSalary & { payments?: any[] }) {
     const gross = r.basic + r.hra + r.allowances + r.overtime + r.bonus;
     const deductions = r.leaveDeduction + r.pf + r.advance + r.otherDeduction;
-    return { ...r, gross, deductions, net: gross - deductions };
+    const { payments, ...rest } = r;
+    const f = PayrollService.figures({ ...r, payments: payments ?? [] });
+    return { ...rest, gross, deductions, net: gross - deductions, paid: f.paid, balance: f.balance, payStatus: f.status,
+      payments: (payments ?? []).filter((p) => !p.voidedAt) };
   }
 
   private assertNotNegative(r: SalaryAmounts) {
@@ -264,12 +270,12 @@ export class StaffService implements OnModuleInit {
   // year, so the app groups by year itself instead of paging.
   async findSalaries(staffId: string) {
     await this.findOne(staffId);
-    const rows = await this.prisma.staffSalary.findMany({ where: { staffId }, orderBy: { month: 'desc' } });
+    const rows = await this.prisma.staffSalary.findMany({ where: { staffId }, include: { payments: true }, orderBy: { month: 'desc' } });
     return rows.map((r) => this.withTotals(r));
   }
 
   async findSalary(salaryId: string) {
-    const row = await this.prisma.staffSalary.findUnique({ where: { id: salaryId } });
+    const row = await this.prisma.staffSalary.findUnique({ where: { id: salaryId }, include: { payments: true } });
     if (!row) throw new NotFoundException('Salary record not found');
     return this.withTotals(row);
   }
@@ -301,12 +307,24 @@ export class StaffService implements OnModuleInit {
       bonus: pick('bonus'), leaveDeduction: pick('leaveDeduction'), pf: pick('pf'),
       advance: pick('advance'), otherDeduction: pick('otherDeduction'),
     });
+    // Once payments are recorded, status/paid date follow them, not the form.
+    const tracked = current.payments.length > 0;
+    const newNet = pick('basic') + pick('hra') + pick('allowances') + pick('overtime') + pick('bonus')
+      - pick('leaveDeduction') - pick('pf') - pick('advance') - pick('otherDeduction');
+    if (tracked && dto.status === 'PAID' && current.balance > 0)
+      throw new BadRequestException(`₹${current.balance} is still pending for this month - record it with "Pay Remaining Balance" in Monthly Payroll`);
+    if (tracked && current.paid > newNet)
+      throw new BadRequestException(`₹${current.paid} has already been paid for this month - net salary can't go below that`);
+    const data: any = { ...dto, paidOn: this.date(dto.paidOn) };
+    if (tracked) { delete data.status; delete data.paidOn; delete data.paymentMode; }
     try {
-      const row = await this.prisma.staffSalary.update({
-        where: { id: salaryId },
-        data: { ...dto, paidOn: this.date(dto.paidOn) },
-      });
-      return this.withTotals(row);
+      await this.prisma.staffSalary.update({ where: { id: salaryId }, data });
+      if (tracked) {
+        const r = await this.prisma.staffSalary.findUniqueOrThrow({ where: { id: salaryId }, include: { payments: true } });
+        const f = PayrollService.figures(r);
+        await this.prisma.staffSalary.update({ where: { id: salaryId }, data: { status: f.status === 'UNPAID' ? 'PENDING' : f.status } });
+      }
+      return this.findSalary(salaryId);
     } catch (e) {
       this.monthTaken(e, dto.month ?? current.month);
     }
@@ -314,6 +332,8 @@ export class StaffService implements OnModuleInit {
 
   async removeSalary(salaryId: string) {
     const row = await this.findSalary(salaryId);
+    if (row.payments.length)
+      throw new ConflictException('Payments are recorded for this month - void them in Monthly Payroll before deleting it');
     await this.prisma.staffSalary.delete({ where: { id: salaryId } });
     return { id: row.id, month: row.month, deleted: true };
   }
